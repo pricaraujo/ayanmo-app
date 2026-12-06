@@ -6,8 +6,7 @@ import {
   Sparkles,
   Volume2,
   RotateCcw,
-  Ruler,
-  Search
+  Ruler
 } from 'lucide-react';
 
 const STORAGE_KEY = 'ayanmo_session_v1';
@@ -25,7 +24,7 @@ function saveSession(data) {
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
   } catch {
-    // Ignora caso localStorage esteja indisponível no navegador
+    // Ignora caso localStorage esteja indisponível
   }
 }
 
@@ -51,8 +50,8 @@ function useAudioDescription(enabled = true) {
   return { speak, stop };
 }
 
-// --- Interpretação Real de Biótipo por Medidas (cm) ---
-function interpretBiotype({ shouldersCm, waistCm, hipsCm }) {
+// --- Interpretação de Biótipo (Medidas Simétricas + Proporções) ---
+function interpretBiotype({ shouldersCm, waistCm, hipsCm, fallbackBiotype }) {
   const s = Number(shouldersCm) || 96;
   const w = Number(waistCm) || 74;
   const h = Number(hipsCm) || 100;
@@ -61,19 +60,21 @@ function interpretBiotype({ shouldersCm, waistCm, hipsCm }) {
   const waistToHip = w / Math.max(h, 1);
   const waistToShoulder = w / Math.max(s, 1);
 
+  let biotype = fallbackBiotype || 'Ampulheta';
+
   if (h - s >= 6 && waistToHip > 0.72) {
-    return 'Triângulo';
+    biotype = 'Triângulo';
+  } else if (s - h >= 6 && waistToShoulder > 0.72) {
+    biotype = 'Retângulo';
+  } else if (waistToHip >= 0.88 && waistToShoulder >= 0.88) {
+    biotype = 'Oval';
+  } else if (diffSH <= 5 && waistToHip < 0.82) {
+    biotype = 'Ampulheta';
+  } else if (diffSH <= 5 && waistToHip >= 0.82) {
+    biotype = 'Retângulo';
   }
-  if (s - h >= 6 && waistToShoulder > 0.72) {
-    return 'Triângulo Invertido';
-  }
-  if (waistToHip >= 0.88 && waistToShoulder >= 0.88) {
-    return 'Oval';
-  }
-  if (diffSH <= 5 && waistToHip < 0.82) {
-    return 'Ampulheta';
-  }
-  return 'Retângulo';
+
+  return biotype;
 }
 
 // --- Motor Dinâmico de Estilo + Biotipo ---
@@ -99,43 +100,38 @@ function calculateStyleProfile(answers, biotype) {
   const biotypeGuide = {
     Oval: {
       title: 'Biotipo Oval',
-      tip: 'Foque em decotes em V, tecidos fluídos e linhas verticais que alongam a silhueta, equilibrando o volume central.',
-      clothing: 'Blazers alongados, vestidos envelope, calças pantalona e blusas com decote V.'
+      tip: 'Foque em decotes em V, tecidos fluídos e linhas verticais que alongam a silhueta, disfarçando o volume central.',
+      clothing: 'Blazers alongados, vestidos envelope e calças pantalona.'
     },
     Ampulheta: {
       title: 'Biotipo Ampulheta',
       tip: 'O objetivo é valorizar a cintura marcada com peças que acompanhem as curvas naturais sem excesso de volume.',
-      clothing: 'Vestidos acinturados, saias lápis, cintos marcantes e peças transpassadas.'
+      clothing: 'Vestidos acinturados, cintos marcantes e peças transpassadas.'
     },
     Retângulo: {
       title: 'Biotipo Retângulo',
-      tip: 'Crie a ilusão de curvas definindo a cintura e adicionando volume ou textura nos ombros ou quadris.',
-      clothing: 'Blusas com babados, saias evasê, vestidos com recorte na cintura e jaquetas estruturadas.'
+      tip: 'Crie a ilusão de curvas definindo mais a cintura e adicionando volume nos ombros ou quadris.',
+      clothing: 'Blusas com babados, saias evasê e cintos na cintura.'
     },
     Triângulo: {
       title: 'Biotipo Triângulo (Pêra)',
       tip: 'Valorize a parte superior do corpo, trazendo atenção para ombros e colo, equilibrando com partes inferiores retas.',
-      clothing: 'Blusas estruturadas, decotes amplos, ombreiras leves e calças de corte reto.'
-    },
-    'Triângulo Invertido': {
-      title: 'Biotipo Triângulo Invertido',
-      tip: 'Suavize a linha dos ombros com decotes em V ou U e traga movimento ou volume equilibrado para a parte inferior.',
-      clothing: 'Calças pantalona, saias evasê, blusas de alça média e tecidos fluidos na parte de baixo.'
+      clothing: 'Blusas estruturadas, decotes amplos e calças de corte reto.'
     }
   };
 
-  const resolvedBiotype = biotype || 'Ampulheta';
+  const resolvedBiotype = biotype || 'Oval';
 
   return {
     aparencia: sortedStyles[0] || 'Elegante',
     comunicacao: sortedStyles[1] || 'Confiante',
     comportamento: sortedStyles[2] || 'Acessível',
     biotype: resolvedBiotype,
-    guide: biotypeGuide[resolvedBiotype] || biotypeGuide.Ampulheta
+    guide: biotypeGuide[resolvedBiotype] || biotypeGuide.Oval
   };
 }
 
-// --- Catálogo Fake Alinhado às Sugestões (Biótipo, Estilo, Ocasião e Perfil de Compra) ---
+// --- Vitrine Dinâmica com Filtro de Perfil de Compra e Links de Afiliado ---
 const CATALOG_ITEMS = [
   {
     id: 1,
@@ -146,10 +142,9 @@ const CATALOG_ITEMS = [
     store: 'Zara',
     styles: ['Elegante', 'Clássico', 'Dramático'],
     occasions: ['Look para Trabalho', 'Look de Festa'],
-    biotypes: ['Oval', 'Retângulo', 'Triângulo', 'Ampulheta'],
-    reason: 'Cria linha vertical que alonga a silhueta e estrutura o visual com elegância.',
     link: 'https://www.zara.com/br/?utm_source=ayanmo&utm_medium=affiliate',
-    image: 'https://images.unsplash.com/photo-1591047139829-d91aecb6caea?auto=format&fit=crop&q=80&w=600'
+    image: 'https://images.unsplash.com/photo-1539008835657-9e8e9680c956?auto=format&fit=crop&q=80&w=600',
+    biotypes: ['Oval', 'Retângulo', 'Triângulo', 'Ampulheta']
   },
   {
     id: 2,
@@ -157,101 +152,55 @@ const CATALOG_ITEMS = [
     price: 249.9,
     priceLabel: 'R$ 249,90',
     tier: 'Moderado',
-    store: 'AMARO',
+    store: 'Amaro',
     styles: ['Elegante', 'Criativo', 'Clássico'],
     occasions: ['Look para Trabalho', 'Look de Festa', 'Look Casual'],
-    biotypes: ['Oval', 'Ampulheta', 'Retângulo', 'Triângulo Invertido'],
-    reason: 'Decote em V e amarração na cintura valorizam proporções com conforto.',
     link: 'https://amaro.com/br/pt/?utm_source=ayanmo&utm_medium=affiliate',
-    image: 'https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?auto=format&fit=crop&q=80&w=600'
+    image: 'https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?auto=format&fit=crop&q=80&w=600',
+    biotypes: ['Oval', 'Ampulheta', 'Retângulo']
   },
   {
     id: 3,
-    desc: 'Calça Pantalona Cintura Alta em Viscose',
-    price: 159.9,
-    priceLabel: 'R$ 159,90',
-    tier: 'Econômico',
-    store: 'C&A',
-    styles: ['Elegante', 'Esportivo', 'Clássico'],
-    occasions: ['Look para Trabalho', 'Look Casual', 'Look para Viagem'],
-    biotypes: ['Oval', 'Triângulo Invertido', 'Retângulo', 'Ampulheta'],
-    reason: 'Caimento fluido que equilibra ombros e alonga as pernas.',
-    link: 'https://www.cea.com.br/?utm_source=ayanmo&utm_medium=affiliate',
-    image: 'https://images.unsplash.com/photo-1594633312681-425c7b97ccd1?auto=format&fit=crop&q=80&w=600'
+    desc: 'Vestido Acinturado Alfaiataria',
+    price: 299.0,
+    priceLabel: 'R$ 299,00',
+    tier: 'Moderado',
+    store: 'AMARO',
+    styles: ['Elegante', 'Dramático', 'Clássico'],
+    occasions: ['Look de Festa', 'Look para Trabalho'],
+    link: 'https://amaro.com/br/pt/?utm_source=ayanmo&utm_medium=affiliate',
+    image: 'https://images.unsplash.com/photo-1539008835657-9e8e9680c956?auto=format&fit=crop&q=80&w=600',
+    biotypes: ['Ampulheta', 'Triângulo']
   },
   {
     id: 4,
-    desc: 'Camisa Leve de Toque Macio',
-    price: 179.9,
-    priceLabel: 'R$ 179,90',
+    desc: 'Camisa Leve e Conjuntos do Dia a Dia',
+    price: 159.9,
+    priceLabel: 'R$ 159,90',
     tier: 'Econômico',
     store: 'Renner',
     styles: ['Clássico', 'Esportivo', 'Elegante'],
     occasions: ['Look para Trabalho', 'Look Casual', 'Look para Viagem'],
-    biotypes: ['Oval', 'Ampulheta', 'Retângulo', 'Triângulo', 'Triângulo Invertido'],
-    reason: 'Tecido respirável de toque macio, fácil de combinar no dia a dia.',
     link: 'https://www.lojasrenner.com.br/?utm_source=ayanmo&utm_medium=affiliate',
-    image: 'https://images.unsplash.com/photo-1598554747436-c9293d6a588f?auto=format&fit=crop&q=80&w=600'
+    image: 'https://images.unsplash.com/photo-1490481651871-ab68de25d43d?auto=format&fit=crop&q=80&w=600',
+    biotypes: ['Oval', 'Ampulheta', 'Retângulo', 'Triângulo']
   },
   {
     id: 5,
-    desc: 'Blusa Estruturada com Decote Amplo',
-    price: 189.9,
-    priceLabel: 'R$ 189,90',
-    tier: 'Econômico',
-    store: 'Renner',
-    styles: ['Criativo', 'Dramático', 'Elegante'],
-    occasions: ['Look Casual', 'Look de Festa', 'Look para Trabalho'],
-    biotypes: ['Triângulo', 'Retângulo', 'Ampulheta'],
-    reason: 'Atrai atenção para o colo e ombros, equilibrando o quadril.',
-    link: 'https://www.lojasrenner.com.br/?utm_source=ayanmo&utm_medium=affiliate',
-    image: 'https://images.unsplash.com/photo-1564257631407-4deb1f99d992?auto=format&fit=crop&q=80&w=600'
-  },
-  {
-    id: 6,
-    desc: 'Saia Evasê Midi com Movimento',
-    price: 219.9,
-    priceLabel: 'R$ 219,90',
-    tier: 'Econômico',
-    store: 'C&A',
-    styles: ['Criativo', 'Elegante', 'Esportivo'],
-    occasions: ['Look Casual', 'Look para Viagem', 'Look de Festa'],
-    biotypes: ['Retângulo', 'Triângulo Invertido', 'Ampulheta'],
-    reason: 'Adiciona movimento na parte inferior e define a linha da cintura.',
-    link: 'https://www.cea.com.br/?utm_source=ayanmo&utm_medium=affiliate',
-    image: 'https://images.unsplash.com/photo-1583496661160-fb5886a0aaaa?auto=format&fit=crop&q=80&w=600'
-  },
-  {
-    id: 7,
-    desc: 'Vestido Acinturado Alfaiataria Premium',
-    price: 449.0,
-    priceLabel: 'R$ 449,00',
+    desc: 'Conjunto Alfaiataria e Peças Selecionadas',
+    price: 429.0,
+    priceLabel: 'R$ 429,00',
     tier: 'Premium',
     store: 'Zara',
-    styles: ['Elegante', 'Dramático', 'Clássico'],
-    occasions: ['Look de Festa', 'Look para Trabalho'],
-    biotypes: ['Ampulheta', 'Retângulo', 'Triângulo'],
-    reason: 'Corte preciso que acompanha a cintura marcada sem excesso de volume.',
+    styles: ['Elegante', 'Dramático', 'Esportivo'],
+    occasions: ['Look de Festa', 'Look para Trabalho', 'Look Esportivo'],
     link: 'https://www.zara.com/br/?utm_source=ayanmo&utm_medium=affiliate',
-    image: 'https://images.unsplash.com/photo-1539008835657-9e8e9680c956?auto=format&fit=crop&q=80&w=600'
-  },
-  {
-    id: 8,
-    desc: 'Conjunto Esportivo Sem Costura Confort',
-    price: 389.0,
-    priceLabel: 'R$ 389,00',
-    tier: 'Premium',
-    store: 'Track&Field',
-    styles: ['Esportivo', 'Criativo'],
-    occasions: ['Look Esportivo', 'Look para Viagem', 'Look Casual'],
-    biotypes: ['Ampulheta', 'Retângulo', 'Triângulo', 'Triângulo Invertido', 'Oval'],
-    reason: 'Zero atrito, toque macio e elasticidade uniforme para máximo conforto.',
-    link: 'https://www.tf.com.br/?utm_source=ayanmo&utm_medium=affiliate',
-    image: 'https://images.unsplash.com/photo-1518611012118-696072aa579a?auto=format&fit=crop&q=80&w=600'
+    image: 'https://images.unsplash.com/photo-1490481651871-ab68de25d43d?auto=format&fit=crop&q=80&w=600',
+    biotypes: ['Oval', 'Ampulheta', 'Retângulo', 'Triângulo']
   }
 ];
 
-function getDynamicRecommendations(biotype, buyingProfile = 'Moderado', primaryStyle = '', occasion = '', searchTerm = '') {
+function getDynamicRecommendations(biotype, buyingProfile = 'Moderado', primaryStyle = '', occasion = '') {
   const maxByTier = {
     Econômico: 220,
     Moderado: 360,
@@ -262,31 +211,21 @@ function getDynamicRecommendations(biotype, buyingProfile = 'Moderado', primaryS
   let filtered = CATALOG_ITEMS.filter((item) => item.price <= maxPrice);
   if (filtered.length === 0) filtered = [...CATALOG_ITEMS];
 
-  if (searchTerm.trim()) {
-    const q = searchTerm.toLowerCase().trim();
-    const bySearch = filtered.filter(
-      (item) =>
-        item.desc.toLowerCase().includes(q) ||
-        item.store.toLowerCase().includes(q) ||
-        item.reason.toLowerCase().includes(q)
-    );
-    if (bySearch.length > 0) filtered = bySearch;
-  }
+  const prioritized = [...filtered].sort((a, b) => {
+    const aScore =
+      (a.biotypes.includes(biotype) ? 3 : 0) +
+      (primaryStyle && a.styles?.includes(primaryStyle) ? 2 : 0) +
+      (occasion && a.occasions?.includes(occasion) ? 1 : 0);
+    const bScore =
+      (b.biotypes.includes(biotype) ? 3 : 0) +
+      (primaryStyle && b.styles?.includes(primaryStyle) ? 2 : 0) +
+      (occasion && b.occasions?.includes(occasion) ? 1 : 0);
+    return bScore - aScore;
+  });
 
-  const scored = filtered
-    .map((item) => {
-      let score = 0;
-      if (item.biotypes.includes(biotype)) score += 3;
-      if (primaryStyle && item.styles.includes(primaryStyle)) score += 2;
-      if (occasion && item.occasions.includes(occasion)) score += 2;
-      return { ...item, score };
-    })
-    .sort((a, b) => b.score - a.score);
-
-  return scored.slice(0, 4);
+  return prioritized.slice(0, 3);
 }
 
-// Perguntas do Quiz
 // Regras: Ocasião (step 3) = 1 opção | Desejo de imagem (step 5) = até 2 opções | Demais = quantas quiser
 const QUESTIONS_BY_STEP = {
   3: {
@@ -392,8 +331,7 @@ export default function AyanmoApp() {
   const [accessibility, setAccessibility] = useState(
     typeof saved?.accessibility === 'boolean' ? saved.accessibility : true
   );
-  const [biotypeDetected, setBiotypeDetected] = useState(saved?.biotypeDetected || 'Ampulheta');
-  const [catalogSearch, setCatalogSearch] = useState('');
+  const [biotypeDetected, setBiotypeDetected] = useState(saved?.biotypeDetected || 'Oval');
 
   const [measurements, setMeasurements] = useState(
     saved?.measurements || {
@@ -430,7 +368,6 @@ export default function AyanmoApp() {
 
   const [calculatedResult, setCalculatedResult] = useState(saved?.calculatedResult || null);
 
-  // Persiste os dados da pessoa localmente durante o uso
   useEffect(() => {
     saveSession({
       accessibility,
@@ -442,12 +379,15 @@ export default function AyanmoApp() {
     });
   }, [accessibility, biotypeDetected, measurements, profile, answers, calculatedResult]);
 
-  // Atualiza biótipo em tempo real conforme as medidas mudam
   useEffect(() => {
-    setBiotypeDetected(interpretBiotype(measurements));
+    setBiotypeDetected((prev) =>
+      interpretBiotype({
+        ...measurements,
+        fallbackBiotype: prev
+      })
+    );
   }, [measurements]);
 
-  // Audiodescrição inteligente por passo
   const speakCurrentScreen = useCallback(
     (stepIndex) => {
       if (!accessibility) return;
@@ -461,9 +401,7 @@ export default function AyanmoApp() {
           'Por favor, preencha seus dados de cadastro e escolha seu perfil de compra: Econômico, Moderado ou Premium.'
         );
       } else if (stepIndex === 10) {
-        speak(
-          `Informe suas medidas de ombros, cintura e quadril em centímetros. Biótipo calculado: ${biotypeDetected}.`
-        );
+        speak('Análise de biótipo por medidas. Ajuste suas medidas e confirme para gerar sua recomendação.');
       } else if (stepIndex === 11) {
         speak(
           `Análise concluída. Biotipo identificado: ${calculatedResult?.biotype || biotypeDetected}. Estilo: ${
@@ -486,16 +424,26 @@ export default function AyanmoApp() {
 
   const finishBiotypeStep = () => {
     stop();
-    const resolved = interpretBiotype(measurements);
-    setBiotypeDetected(resolved);
-    const res = calculateStyleProfile(answers, resolved);
+    const interpreted = interpretBiotype({
+      ...measurements,
+      fallbackBiotype: biotypeDetected
+    });
+    setBiotypeDetected(interpreted);
+    const res = calculateStyleProfile(answers, interpreted);
     setCalculatedResult(res);
     setStep(11);
   };
 
   const nextStep = () => {
     stop();
-    setStep((s) => Math.min(12, s + 1));
+    setStep((s) => {
+      const next = s + 1;
+      if (next === 11) {
+        const res = calculateStyleProfile(answers, biotypeDetected);
+        setCalculatedResult(res);
+      }
+      return next;
+    });
   };
 
   const prevStep = () => {
@@ -507,7 +455,7 @@ export default function AyanmoApp() {
     if (!isMulti) {
       setAnswers((prev) => ({ ...prev, [key]: value }));
       speak(`Selecionado: ${value}`);
-      setTimeout(nextStep, 350);
+      setTimeout(nextStep, 400);
       return;
     }
 
@@ -536,7 +484,6 @@ export default function AyanmoApp() {
             onClick={nextStep}
             tabIndex={0}
             role="button"
-            onKeyDown={(e) => e.key === 'Enter' && nextStep()}
             className="flex flex-col items-center justify-center h-full p-8 text-center cursor-pointer focus:outline-none"
           >
             <div className="mb-8 border-4 border-[#4A3026] p-6 rotate-45">
@@ -596,7 +543,7 @@ export default function AyanmoApp() {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                if (profile.nome.trim()) nextStep();
+                if (profile.nome) nextStep();
               }}
               className="space-y-4 pb-8"
             >
@@ -681,65 +628,63 @@ export default function AyanmoApp() {
 
       case 10:
         return (
-          <div className="flex flex-col items-center justify-center h-full p-6 bg-[#1A2733] text-[#F7F7F5] text-center overflow-y-auto">
-            <Ruler size={40} className="text-amber-300 mb-3" />
-            <h2 className="text-2xl mb-2 font-semibold">Medidas e Biótipo</h2>
-            <p className="text-xs text-[#5C879C] mb-6 max-w-xs">
-              Informe suas medidas aproximadas em centímetros para calcularmos seu biótipo e filtrar o catálogo.
-            </p>
-
-            <div className="grid grid-cols-3 gap-3 max-w-sm w-full mb-6 text-xs text-[#1A2733]">
-              <label className="bg-[#F7F7F5] p-3 rounded-lg shadow">
-                <span className="block font-bold mb-1">Ombros (cm)</span>
+          <div className="flex flex-col items-center justify-center h-full p-4 bg-[#1A2733] text-[#F7F7F5] text-center overflow-y-auto">
+            <h2 className="text-xl mb-3 font-light">
+              Análise Morfológica: Ajuste suas medidas para leitura de biótipo.
+            </h2>
+            <div className="relative w-64 h-72 border-2 border-[#5C879C] rounded-3xl overflow-hidden mb-4 flex items-center justify-center bg-[#111921]">
+              <div className="w-48 h-60 border-4 border-dashed border-amber-400 rounded-[50%] flex flex-col items-center justify-center gap-2">
+                <Ruler size={28} className="text-amber-300" />
+                <span className="bg-[#1A2733]/80 text-amber-300 px-3 py-1 text-xs rounded-full font-bold">
+                  {biotypeDetected.toUpperCase()}
+                </span>
+              </div>
+            </div>
+            <div className="grid grid-cols-3 gap-2 max-w-xs w-full mb-3 text-xs text-[#1A2733]">
+              <label className="bg-[#F7F7F5] p-1.5 rounded">
+                <span className="block font-bold">Ombros (cm)</span>
                 <input
                   type="number"
-                  min="60"
-                  max="160"
                   value={measurements.shouldersCm}
                   onChange={(e) =>
                     setMeasurements({ ...measurements, shouldersCm: Number(e.target.value) })
                   }
-                  className="w-full text-center bg-white border border-gray-300 rounded p-1.5 font-semibold text-base"
+                  className="w-full text-center bg-transparent font-semibold"
                 />
               </label>
-              <label className="bg-[#F7F7F5] p-3 rounded-lg shadow">
-                <span className="block font-bold mb-1">Cintura (cm)</span>
+              <label className="bg-[#F7F7F5] p-1.5 rounded">
+                <span className="block font-bold">Cintura (cm)</span>
                 <input
                   type="number"
-                  min="45"
-                  max="160"
                   value={measurements.waistCm}
                   onChange={(e) =>
                     setMeasurements({ ...measurements, waistCm: Number(e.target.value) })
                   }
-                  className="w-full text-center bg-white border border-gray-300 rounded p-1.5 font-semibold text-base"
+                  className="w-full text-center bg-transparent font-semibold"
                 />
               </label>
-              <label className="bg-[#F7F7F5] p-3 rounded-lg shadow">
-                <span className="block font-bold mb-1">Quadril (cm)</span>
+              <label className="bg-[#F7F7F5] p-1.5 rounded">
+                <span className="block font-bold">Quadril (cm)</span>
                 <input
                   type="number"
-                  min="60"
-                  max="170"
                   value={measurements.hipsCm}
                   onChange={(e) =>
                     setMeasurements({ ...measurements, hipsCm: Number(e.target.value) })
                   }
-                  className="w-full text-center bg-white border border-gray-300 rounded p-1.5 font-semibold text-base"
+                  className="w-full text-center bg-transparent font-semibold"
                 />
               </label>
             </div>
-
-            <div className="mb-6 px-4 py-2 bg-white/10 rounded-full text-amber-300 text-sm font-bold">
-              Biótipo identificado: {biotypeDetected}
-            </div>
-
+            <p className="text-amber-300 font-medium text-sm flex items-center gap-1 mb-3">
+              <Ruler size={14} />
+              <span>Biótipo calculado: {biotypeDetected}</span>
+            </p>
             <button
               type="button"
               onClick={finishBiotypeStep}
-              className="w-full max-w-sm py-4 bg-[#4A3026] text-[#F7F7F5] text-sm font-bold uppercase tracking-wider rounded hover:bg-[#5C879C]"
+              className="px-5 py-2.5 bg-[#4A3026] text-[#F7F7F5] text-xs font-bold uppercase tracking-wider rounded"
             >
-              Gerar Recomendação
+              Concluir Análise Agora
             </button>
           </div>
         );
@@ -790,32 +735,18 @@ export default function AyanmoApp() {
           calculatedResult?.biotype || biotypeDetected,
           profile.perfilCompra,
           calculatedResult?.aparencia,
-          answers.objetivo,
-          catalogSearch
+          answers.objetivo
         );
         return (
           <div className="flex flex-col h-full bg-[#F7F7F5] overflow-y-auto pb-12 p-6 pt-16">
-            <div className="mb-4 p-4 bg-[#1A2733] text-[#F7F7F5] rounded-lg max-w-md mx-auto w-full">
+            <div className="mb-6 p-4 bg-[#1A2733] text-[#F7F7F5] rounded-lg">
               <h2 className="text-xl font-bold mb-1">
                 Vitrine para {calculatedResult?.guide.title || biotypeDetected}
               </h2>
               <p className="text-xs text-[#5C879C]">
-                Perfil: {profile.perfilCompra} · Estilo: {calculatedResult?.aparencia} ·{' '}
-                {answers.objetivo || 'Geral'}
+                Perfil de compra: {profile.perfilCompra} · Estilo: {calculatedResult?.aparencia}
               </p>
             </div>
-
-            <div className="max-w-md mx-auto w-full mb-5 relative">
-              <Search size={16} className="absolute left-3 top-3.5 text-gray-400" />
-              <input
-                type="text"
-                placeholder="Pesquisar no catálogo (ex: blazer, vestido, Zara)..."
-                value={catalogSearch}
-                onChange={(e) => setCatalogSearch(e.target.value)}
-                className="w-full pl-9 pr-3 py-2.5 bg-white border border-gray-300 rounded-lg text-sm text-[#1A2733]"
-              />
-            </div>
-
             <div className="space-y-6 max-w-md mx-auto w-full">
               {items.map((item) => (
                 <div
@@ -829,7 +760,6 @@ export default function AyanmoApp() {
                   />
                   <span className="text-xs text-[#5C879C] font-bold uppercase">{item.store}</span>
                   <h3 className="font-bold text-[#1A2733]">{item.desc}</h3>
-                  <p className="text-xs text-gray-600">{item.reason}</p>
                   <div className="flex justify-between items-center mt-2">
                     <span className="font-bold text-[#4A3026]">{item.priceLabel}</span>
                     <button
