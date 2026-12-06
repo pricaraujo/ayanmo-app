@@ -9,21 +9,24 @@ import {
   Ruler,
   Search
 } from 'lucide-react';
-import { initializeApp } from 'firebase/app';
-import { getAuth, signInAnonymously, onAuthStateChanged } from 'firebase/auth';
-import { getFirestore, collection, addDoc, serverTimestamp } from 'firebase/firestore';
 
-// --- Firebase Setup ---
-const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
-let app, auth, db;
-try {
-  if (Object.keys(firebaseConfig).length > 0) {
-    app = initializeApp(firebaseConfig);
-    auth = getAuth(app);
-    db = getFirestore(app);
+const STORAGE_KEY = 'ayanmo_session_v1';
+
+function loadSession() {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
   }
-} catch (e) {
-  console.log('Firebase init skipped or failed:', e);
+}
+
+function saveSession(data) {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  } catch {
+    // Ignora caso localStorage esteja indisponível no navegador
+  }
 }
 
 // --- Hook de Audiodescrição ---
@@ -383,47 +386,61 @@ const QUESTIONS_BY_STEP = {
 };
 
 export default function AyanmoApp() {
-  const [user, setUser] = useState(null);
-  // 0: Splash | 1: Acessibilidade | 2: Cadastro + Perfil de compra | 3..9: Quiz | 10: Biótipo com Medidas | 11: Resultado | 12: Vitrine
+  const saved = loadSession();
+
   const [step, setStep] = useState(0);
-  const [accessibility, setAccessibility] = useState(true);
-  const [biotypeDetected, setBiotypeDetected] = useState('Ampulheta');
+  const [accessibility, setAccessibility] = useState(
+    typeof saved?.accessibility === 'boolean' ? saved.accessibility : true
+  );
+  const [biotypeDetected, setBiotypeDetected] = useState(saved?.biotypeDetected || 'Ampulheta');
   const [catalogSearch, setCatalogSearch] = useState('');
 
-  const [measurements, setMeasurements] = useState({
-    shouldersCm: 96,
-    waistCm: 74,
-    hipsCm: 100
-  });
+  const [measurements, setMeasurements] = useState(
+    saved?.measurements || {
+      shouldersCm: 96,
+      waistCm: 74,
+      hipsCm: 100
+    }
+  );
 
   const { speak, stop } = useAudioDescription(accessibility);
 
-  const [profile, setProfile] = useState({
-    nome: '',
-    email: '',
-    telefone: '',
-    aniversario: '',
-    genero: '',
-    perfilCompra: 'Moderado'
-  });
+  const [profile, setProfile] = useState(
+    saved?.profile || {
+      nome: '',
+      email: '',
+      telefone: '',
+      aniversario: '',
+      genero: '',
+      perfilCompra: 'Moderado'
+    }
+  );
 
-  const [answers, setAnswers] = useState({
-    objetivo: '',
-    prioridade: [],
-    percepcao: [],
-    guardaRoupa: [],
-    tecido: [],
-    cores: [],
-    estampas: []
-  });
+  const [answers, setAnswers] = useState(
+    saved?.answers || {
+      objetivo: '',
+      prioridade: [],
+      percepcao: [],
+      guardaRoupa: [],
+      tecido: [],
+      cores: [],
+      estampas: []
+    }
+  );
 
-  const [calculatedResult, setCalculatedResult] = useState(null);
+  const [calculatedResult, setCalculatedResult] = useState(saved?.calculatedResult || null);
 
+  // Persiste os dados da pessoa localmente durante o uso
   useEffect(() => {
-    if (!auth) return;
-    signInAnonymously(auth).catch((err) => console.error(err));
-    return onAuthStateChanged(auth, setUser);
-  }, []);
+    saveSession({
+      accessibility,
+      biotypeDetected,
+      measurements,
+      profile,
+      answers,
+      calculatedResult
+    });
+  }, [accessibility, biotypeDetected, measurements, profile, answers, calculatedResult]);
 
   // Atualiza biótipo em tempo real conforme as medidas mudam
   useEffect(() => {
@@ -467,33 +484,12 @@ export default function AyanmoApp() {
     speakCurrentScreen(step);
   }, [step, speakCurrentScreen]);
 
-  const saveToFirebase = useCallback(
-    async (finalResult) => {
-      if (!db || !user) return;
-      try {
-        const appId = typeof __app_id !== 'undefined' ? __app_id : 'ayanmo-default';
-        await addDoc(collection(db, 'artifacts', appId, 'users', user.uid, 'assessments'), {
-          profile,
-          measurements,
-          answers,
-          accessibility,
-          calculatedResult: finalResult,
-          createdAt: serverTimestamp()
-        });
-      } catch (e) {
-        console.error('Erro ao salvar no Firebase:', e);
-      }
-    },
-    [user, profile, measurements, answers, accessibility]
-  );
-
   const finishBiotypeStep = () => {
     stop();
     const resolved = interpretBiotype(measurements);
     setBiotypeDetected(resolved);
     const res = calculateStyleProfile(answers, resolved);
     setCalculatedResult(res);
-    saveToFirebase(res);
     setStep(11);
   };
 
