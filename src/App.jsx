@@ -110,7 +110,7 @@ function calculateStyleProfile(answers, biotype) {
     },
     Retângulo: {
       title: 'Biotipo Retângulo',
-      tip: 'Crie a ilusão de curvas definindo mais a cintura e adicionando volume nos ombros ou quadris.',
+      tip: 'Crie a ilusão de curvas definindo mais a cintura e adicionando volume ou textura nos ombros ou quadris.',
       clothing: 'Blusas com babados, saias evasê e cintos na cintura.'
     },
     Triângulo: {
