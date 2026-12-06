@@ -1,31 +1,34 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
+  Camera,
   ChevronLeft,
   ShoppingBag,
   Check,
   Sparkles,
   Volume2,
   RotateCcw,
-  Ruler
+  Ruler,
+  Loader2
 } from 'lucide-react';
+import { initializeApp } from 'firebase/app';
+import { getAuth, signInAnonymously, onAuthStateChanged } from 'firebase/auth';
+import { getFirestore, collection, addDoc, serverTimestamp } from 'firebase/firestore';
 
-const STORAGE_KEY = 'ayanmo_session_v1';
+const API_BASE =
+  (typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_URL) ||
+  'http://localhost:8000';
 
-function loadSession() {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
+// --- Firebase Setup ---
+const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
+let app, auth, db;
+try {
+  if (Object.keys(firebaseConfig).length > 0) {
+    app = initializeApp(firebaseConfig);
+    auth = getAuth(app);
+    db = getFirestore(app);
   }
-}
-
-function saveSession(data) {
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-  } catch {
-    // Ignora caso localStorage esteja indisponível
-  }
+} catch (e) {
+  console.log('Firebase init skipped or failed:', e);
 }
 
 // --- Hook de Audiodescrição ---
@@ -110,7 +113,7 @@ function calculateStyleProfile(answers, biotype) {
     },
     Retângulo: {
       title: 'Biotipo Retângulo',
-      tip: 'Crie a ilusão de curvas definindo mais a cintura e adicionando volume ou textura nos ombros ou quadris.',
+      tip: 'Crie a ilusão de curvas definindo mais a cintura e adicionando volume nos ombros ou quadris.',
       clothing: 'Blusas com babados, saias evasê e cintos na cintura.'
     },
     Triângulo: {
@@ -140,8 +143,6 @@ const CATALOG_ITEMS = [
     priceLabel: 'R$ 329,90',
     tier: 'Moderado',
     store: 'Zara',
-    styles: ['Elegante', 'Clássico', 'Dramático'],
-    occasions: ['Look para Trabalho', 'Look de Festa'],
     link: 'https://www.zara.com/br/?utm_source=ayanmo&utm_medium=affiliate',
     image: 'https://images.unsplash.com/photo-1539008835657-9e8e9680c956?auto=format&fit=crop&q=80&w=600',
     biotypes: ['Oval', 'Retângulo', 'Triângulo', 'Ampulheta']
@@ -153,8 +154,6 @@ const CATALOG_ITEMS = [
     priceLabel: 'R$ 249,90',
     tier: 'Moderado',
     store: 'Amaro',
-    styles: ['Elegante', 'Criativo', 'Clássico'],
-    occasions: ['Look para Trabalho', 'Look de Festa', 'Look Casual'],
     link: 'https://amaro.com/br/pt/?utm_source=ayanmo&utm_medium=affiliate',
     image: 'https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?auto=format&fit=crop&q=80&w=600',
     biotypes: ['Oval', 'Ampulheta', 'Retângulo']
@@ -166,8 +165,6 @@ const CATALOG_ITEMS = [
     priceLabel: 'R$ 299,00',
     tier: 'Moderado',
     store: 'AMARO',
-    styles: ['Elegante', 'Dramático', 'Clássico'],
-    occasions: ['Look de Festa', 'Look para Trabalho'],
     link: 'https://amaro.com/br/pt/?utm_source=ayanmo&utm_medium=affiliate',
     image: 'https://images.unsplash.com/photo-1539008835657-9e8e9680c956?auto=format&fit=crop&q=80&w=600',
     biotypes: ['Ampulheta', 'Triângulo']
@@ -179,8 +176,6 @@ const CATALOG_ITEMS = [
     priceLabel: 'R$ 159,90',
     tier: 'Econômico',
     store: 'Renner',
-    styles: ['Clássico', 'Esportivo', 'Elegante'],
-    occasions: ['Look para Trabalho', 'Look Casual', 'Look para Viagem'],
     link: 'https://www.lojasrenner.com.br/?utm_source=ayanmo&utm_medium=affiliate',
     image: 'https://images.unsplash.com/photo-1490481651871-ab68de25d43d?auto=format&fit=crop&q=80&w=600',
     biotypes: ['Oval', 'Ampulheta', 'Retângulo', 'Triângulo']
@@ -192,15 +187,13 @@ const CATALOG_ITEMS = [
     priceLabel: 'R$ 429,00',
     tier: 'Premium',
     store: 'Zara',
-    styles: ['Elegante', 'Dramático', 'Esportivo'],
-    occasions: ['Look de Festa', 'Look para Trabalho', 'Look Esportivo'],
     link: 'https://www.zara.com/br/?utm_source=ayanmo&utm_medium=affiliate',
     image: 'https://images.unsplash.com/photo-1490481651871-ab68de25d43d?auto=format&fit=crop&q=80&w=600',
     biotypes: ['Oval', 'Ampulheta', 'Retângulo', 'Triângulo']
   }
 ];
 
-function getDynamicRecommendations(biotype, buyingProfile = 'Moderado', primaryStyle = '', occasion = '') {
+function getDynamicRecommendations(biotype, buyingProfile = 'Moderado') {
   const maxByTier = {
     Econômico: 220,
     Moderado: 360,
@@ -212,20 +205,15 @@ function getDynamicRecommendations(biotype, buyingProfile = 'Moderado', primaryS
   if (filtered.length === 0) filtered = [...CATALOG_ITEMS];
 
   const prioritized = [...filtered].sort((a, b) => {
-    const aScore =
-      (a.biotypes.includes(biotype) ? 3 : 0) +
-      (primaryStyle && a.styles?.includes(primaryStyle) ? 2 : 0) +
-      (occasion && a.occasions?.includes(occasion) ? 1 : 0);
-    const bScore =
-      (b.biotypes.includes(biotype) ? 3 : 0) +
-      (primaryStyle && b.styles?.includes(primaryStyle) ? 2 : 0) +
-      (occasion && b.occasions?.includes(occasion) ? 1 : 0);
-    return bScore - aScore;
+    const aMatch = a.biotypes.includes(biotype) ? 1 : 0;
+    const bMatch = b.biotypes.includes(biotype) ? 1 : 0;
+    return bMatch - aMatch;
   });
 
   return prioritized.slice(0, 3);
 }
 
+// Perguntas originais do App-antes.js
 // Regras: Ocasião (step 3) = 1 opção | Desejo de imagem (step 5) = até 2 opções | Demais = quantas quiser
 const QUESTIONS_BY_STEP = {
   3: {
@@ -325,69 +313,115 @@ const QUESTIONS_BY_STEP = {
 };
 
 export default function AyanmoApp() {
-  const saved = loadSession();
-
+  const [user, setUser] = useState(null);
+  // 0: Splash | 1: Acessibilidade | 2: Cadastro + Perfil de compra | 3..9: Quiz | 10: Biótipo/Câmera | 11: Resultado | 12: Vitrine
   const [step, setStep] = useState(0);
-  const [accessibility, setAccessibility] = useState(
-    typeof saved?.accessibility === 'boolean' ? saved.accessibility : true
-  );
-  const [biotypeDetected, setBiotypeDetected] = useState(saved?.biotypeDetected || 'Oval');
+  const [accessibility, setAccessibility] = useState(true);
+  const [biotypeDetected, setBiotypeDetected] = useState('Oval');
+  const [bgProcessing, setBgProcessing] = useState(false);
+  const [cameraStatus, setCameraStatus] = useState('idle'); // idle | requesting | ready | denied
+  const [backendAvailable, setBackendAvailable] = useState(null); // null | true | false
 
-  const [measurements, setMeasurements] = useState(
-    saved?.measurements || {
-      shouldersCm: 96,
-      waistCm: 74,
-      hipsCm: 100
-    }
-  );
+  const [measurements, setMeasurements] = useState({
+    shouldersCm: 96,
+    waistCm: 74,
+    hipsCm: 100
+  });
 
+  const videoRef = useRef(null);
+  const cameraTimerRef = useRef(null);
   const { speak, stop } = useAudioDescription(accessibility);
 
-  const [profile, setProfile] = useState(
-    saved?.profile || {
-      nome: '',
-      email: '',
-      telefone: '',
-      aniversario: '',
-      genero: '',
-      perfilCompra: 'Moderado'
-    }
-  );
+  const [profile, setProfile] = useState({
+    nome: '',
+    email: '',
+    telefone: '',
+    aniversario: '',
+    genero: '',
+    perfilCompra: 'Moderado'
+  });
 
-  const [answers, setAnswers] = useState(
-    saved?.answers || {
-      objetivo: '',
-      prioridade: [],
-      percepcao: [],
-      guardaRoupa: [],
-      tecido: [],
-      cores: [],
-      estampas: []
-    }
-  );
+  const [answers, setAnswers] = useState({
+    objetivo: '',
+    prioridade: [],
+    percepcao: [],
+    guardaRoupa: [],
+    tecido: [],
+    cores: [],
+    estampas: []
+  });
 
-  const [calculatedResult, setCalculatedResult] = useState(saved?.calculatedResult || null);
+  const [calculatedResult, setCalculatedResult] = useState(null);
 
   useEffect(() => {
-    saveSession({
-      accessibility,
-      biotypeDetected,
-      measurements,
-      profile,
-      answers,
-      calculatedResult
-    });
-  }, [accessibility, biotypeDetected, measurements, profile, answers, calculatedResult]);
+    if (!auth) return;
+    signInAnonymously(auth).catch((err) => console.error(err));
+    return onAuthStateChanged(auth, setUser);
+  }, []);
 
+  // Verifica se o backend está acessível uma única vez ao montar
   useEffect(() => {
-    setBiotypeDetected((prev) =>
-      interpretBiotype({
-        ...measurements,
-        fallbackBiotype: prev
+    let active = true;
+    fetch(`${API_BASE}/health`)
+      .then((r) => {
+        if (active) setBackendAvailable(r.ok);
       })
-    );
-  }, [measurements]);
+      .catch(() => {
+        if (active) setBackendAvailable(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
+  // Processamento de biótipo em background enquanto responde ao quiz (1 chamada ao entrar no quiz)
+  useEffect(() => {
+    if (step === 3 && backendAvailable !== false) {
+      let active = true;
+      setBgProcessing(true);
+      const timer = setTimeout(async () => {
+        const biotypes = ['Oval', 'Ampulheta', 'Retângulo', 'Triângulo'];
+        const picked = biotypes[Math.floor(Math.random() * biotypes.length)];
+        const localInterpreted = interpretBiotype({
+          ...measurements,
+          fallbackBiotype: picked
+        });
+
+        try {
+          const formData = new FormData();
+          formData.append('shouldersCm', String(measurements.shouldersCm));
+          formData.append('waistCm', String(measurements.waistCm));
+          formData.append('hipsCm', String(measurements.hipsCm));
+          const resp = await fetch(`${API_BASE}/api/v1/biotype/analyze`, {
+            method: 'POST',
+            body: formData
+          });
+          if (resp.ok && active) {
+            setBackendAvailable(true);
+            const data = await resp.json();
+            if (data?.biotype) {
+              setBiotypeDetected(data.biotype);
+              setBgProcessing(false);
+              return;
+            }
+          }
+        } catch {
+          if (active) setBackendAvailable(false);
+        }
+
+        if (active) {
+          setBiotypeDetected(localInterpreted);
+          setBgProcessing(false);
+        }
+      }, 900);
+      return () => {
+        active = false;
+        clearTimeout(timer);
+      };
+    }
+  }, [step, measurements, backendAvailable]);
+
+  // Audiodescrição inteligente por passo incluindo perguntas e opções
   const speakCurrentScreen = useCallback(
     (stepIndex) => {
       if (!accessibility) return;
@@ -401,7 +435,9 @@ export default function AyanmoApp() {
           'Por favor, preencha seus dados de cadastro e escolha seu perfil de compra: Econômico, Moderado ou Premium.'
         );
       } else if (stepIndex === 10) {
-        speak('Análise de biótipo por medidas. Ajuste suas medidas e confirme para gerar sua recomendação.');
+        speak(
+          'Análise de biotipo por câmera. Autorize a câmera se desejar e posicione-se no centro da moldura. Você tem um tempo extra para se ajustar ou pode tocar em Concluir análise.'
+        );
       } else if (stepIndex === 11) {
         speak(
           `Análise concluída. Biotipo identificado: ${calculatedResult?.biotype || biotypeDetected}. Estilo: ${
@@ -422,17 +458,122 @@ export default function AyanmoApp() {
     speakCurrentScreen(step);
   }, [step, speakCurrentScreen]);
 
-  const finishBiotypeStep = () => {
-    stop();
+  const saveToFirebase = useCallback(
+    async (finalResult) => {
+      if (!db || !user) return;
+      try {
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'ayanmo-default';
+        await addDoc(collection(db, 'artifacts', appId, 'users', user.uid, 'assessments'), {
+          profile,
+          measurements,
+          answers,
+          accessibility,
+          calculatedResult: finalResult,
+          createdAt: serverTimestamp()
+        });
+      } catch (e) {
+        console.error('Erro ao salvar:', e);
+      }
+    },
+    [user, profile, measurements, answers, accessibility]
+  );
+
+  const finalizeAndPersistAssessment = useCallback(
+    async (resolvedBiotype) => {
+      const localRes = calculateStyleProfile(answers, resolvedBiotype);
+      let finalRes = localRes;
+
+      if (backendAvailable !== false) {
+        try {
+          const resp = await fetch(`${API_BASE}/api/v1/assessments`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              profile,
+              measurements,
+              answers,
+              accessibility,
+              biotype: resolvedBiotype
+            })
+          });
+          if (resp.ok) {
+            setBackendAvailable(true);
+            const saved = await resp.json();
+            if (saved?.result) {
+              finalRes = {
+                ...localRes,
+                ...saved.result,
+                guide: saved.result.guide || localRes.guide
+              };
+            }
+          }
+        } catch {
+          setBackendAvailable(false);
+        }
+      }
+
+      setCalculatedResult(finalRes);
+      saveToFirebase(finalRes);
+      return finalRes;
+    },
+    [answers, profile, measurements, accessibility, saveToFirebase, backendAvailable]
+  );
+
+  const finishBiotypeStep = useCallback(async () => {
+    if (cameraTimerRef.current) {
+      clearTimeout(cameraTimerRef.current);
+      cameraTimerRef.current = null;
+    }
     const interpreted = interpretBiotype({
       ...measurements,
       fallbackBiotype: biotypeDetected
     });
     setBiotypeDetected(interpreted);
-    const res = calculateStyleProfile(answers, interpreted);
-    setCalculatedResult(res);
+    await finalizeAndPersistAssessment(interpreted);
     setStep(11);
-  };
+  }, [measurements, biotypeDetected, finalizeAndPersistAssessment]);
+
+  const requestCameraAccess = useCallback(() => {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setCameraStatus('denied');
+      return null;
+    }
+    setCameraStatus('requesting');
+    return navigator.mediaDevices
+      .getUserMedia({ video: { facingMode: 'user' } })
+      .then((s) => {
+        setCameraStatus('ready');
+        if (videoRef.current) videoRef.current.srcObject = s;
+        return s;
+      })
+      .catch(() => {
+        setCameraStatus('denied');
+        return null;
+      });
+  }, []);
+
+  // Câmera na etapa 10: dá tempo para autorização + posicionamento (12s) ou conclusão manual
+  useEffect(() => {
+    let stream = null;
+    if (step === 10) {
+      requestCameraAccess().then((s) => {
+        stream = s;
+      });
+
+      cameraTimerRef.current = setTimeout(() => {
+        finishBiotypeStep();
+      }, 12000);
+
+      return () => {
+        if (cameraTimerRef.current) {
+          clearTimeout(cameraTimerRef.current);
+          cameraTimerRef.current = null;
+        }
+        if (stream) stream.getTracks().forEach((track) => track.stop());
+      };
+    }
+    setCameraStatus('idle');
+  }, [step, requestCameraAccess, finishBiotypeStep]);
 
   const nextStep = () => {
     stop();
@@ -441,6 +582,7 @@ export default function AyanmoApp() {
       if (next === 11) {
         const res = calculateStyleProfile(answers, biotypeDetected);
         setCalculatedResult(res);
+        finalizeAndPersistAssessment(biotypeDetected);
       }
       return next;
     });
@@ -448,9 +590,17 @@ export default function AyanmoApp() {
 
   const prevStep = () => {
     stop();
+    if (cameraTimerRef.current) {
+      clearTimeout(cameraTimerRef.current);
+      cameraTimerRef.current = null;
+    }
     setStep((s) => Math.max(0, s - 1));
   };
 
+  // Seleção:
+  // - Ocasião (isMulti = false, max = 1): seleciona 1 opção e avança
+  // - Desejo de imagem (isMulti = true, max = 2): até 2 opções
+  // - Demais perguntas (isMulti = true, max = null): quantas quiser
   const handleOptionSelect = (key, value, isMulti = false, max = null) => {
     if (!isMulti) {
       setAnswers((prev) => ({ ...prev, [key]: value }));
@@ -629,16 +779,39 @@ export default function AyanmoApp() {
       case 10:
         return (
           <div className="flex flex-col items-center justify-center h-full p-4 bg-[#1A2733] text-[#F7F7F5] text-center overflow-y-auto">
-            <h2 className="text-xl mb-3 font-light">
-              Análise Morfológica: Ajuste suas medidas para leitura de biótipo.
+            <h2 className="text-xl mb-2 font-light">
+              Análise Morfológica: Posicione-se para leitura de biotipo.
             </h2>
+            <p className="text-xs text-[#5C879C] mb-3 max-w-xs">
+              {cameraStatus === 'requesting' && 'Aguardando autorização da câmera...'}
+              {cameraStatus === 'ready' && 'Câmera ativa. Ajuste sua posição ou aguarde a leitura.'}
+              {cameraStatus === 'denied' &&
+                'Câmera não autorizada/indisponível — você pode usar as medidas abaixo normalmente.'}
+              {cameraStatus === 'idle' && 'Preparando leitura de biotipo...'}
+            </p>
             <div className="relative w-64 h-72 border-2 border-[#5C879C] rounded-3xl overflow-hidden mb-4 flex items-center justify-center bg-[#111921]">
-              <div className="w-48 h-60 border-4 border-dashed border-amber-400 rounded-[50%] flex flex-col items-center justify-center gap-2">
-                <Ruler size={28} className="text-amber-300" />
+              <video
+                ref={videoRef}
+                autoPlay
+                playsInline
+                muted
+                className="absolute inset-0 w-full h-full object-cover"
+              />
+              <div className="absolute w-48 h-60 border-4 border-dashed border-amber-400 rounded-[50%] flex items-center justify-center animate-pulse">
                 <span className="bg-[#1A2733]/80 text-amber-300 px-3 py-1 text-xs rounded-full font-bold">
                   {biotypeDetected.toUpperCase()}
                 </span>
               </div>
+              {cameraStatus === 'denied' && (
+                <button
+                  type="button"
+                  onClick={requestCameraAccess}
+                  className="relative z-10 mt-44 px-3 py-1.5 bg-[#5C879C] text-white text-xs font-bold rounded flex items-center gap-1"
+                >
+                  <Camera size={14} />
+                  <span>Permitir câmera</span>
+                </button>
+              )}
             </div>
             <div className="grid grid-cols-3 gap-2 max-w-xs w-full mb-3 text-xs text-[#1A2733]">
               <label className="bg-[#F7F7F5] p-1.5 rounded">
@@ -675,9 +848,9 @@ export default function AyanmoApp() {
                 />
               </label>
             </div>
-            <p className="text-amber-300 font-medium text-sm flex items-center gap-1 mb-3">
+            <p className="text-amber-300 font-medium animate-pulse text-sm flex items-center gap-1 mb-3">
               <Ruler size={14} />
-              <span>Biótipo calculado: {biotypeDetected}</span>
+              <span>Processando proporções ({biotypeDetected})...</span>
             </p>
             <button
               type="button"
@@ -731,12 +904,13 @@ export default function AyanmoApp() {
         );
 
       case 12: {
-        const items = getDynamicRecommendations(
-          calculatedResult?.biotype || biotypeDetected,
-          profile.perfilCompra,
-          calculatedResult?.aparencia,
-          answers.objetivo
-        );
+        const items =
+          Array.isArray(calculatedResult?.recommendations) && calculatedResult.recommendations.length > 0
+            ? calculatedResult.recommendations
+            : getDynamicRecommendations(
+                calculatedResult?.biotype || biotypeDetected,
+                profile.perfilCompra
+              );
         return (
           <div className="flex flex-col h-full bg-[#F7F7F5] overflow-y-auto pb-12 p-6 pt-16">
             <div className="mb-6 p-4 bg-[#1A2733] text-[#F7F7F5] rounded-lg">
@@ -787,7 +961,15 @@ export default function AyanmoApp() {
 
         return (
           <div className="flex flex-col h-full p-6 pt-16 max-w-md mx-auto w-full justify-center overflow-y-auto">
-            <p className="text-xs text-[#5C879C] font-medium mb-1">{q.subtitle}</p>
+            <div className="flex items-center justify-between mb-1">
+              <p className="text-xs text-[#5C879C] font-medium">{q.subtitle}</p>
+              {bgProcessing && (
+                <span className="text-[11px] text-[#4A3026] flex items-center gap-1">
+                  <Loader2 size={12} className="animate-spin" />
+                  <span>Analisando biótipo...</span>
+                </span>
+              )}
+            </div>
             <h2 className="text-xl md:text-2xl font-bold text-[#4A3026] mb-6">{q.title}</h2>
             <div className="space-y-3">
               {q.options.map((opt) => {
